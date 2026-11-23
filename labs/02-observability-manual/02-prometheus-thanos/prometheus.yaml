@@ -1,0 +1,88 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector:
+    app: manual-prometheus
+  ports:
+    - name: http
+      port: 9090
+    - name: thanos-grpc
+      port: 10901
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: prometheus
+spec:
+  serviceName: prometheus
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manual-prometheus
+  template:
+    metadata:
+      labels:
+        app: manual-prometheus
+    spec:
+      securityContext:
+        fsGroup: 65534
+      containers:
+        - name: prometheus
+          image: quay.io/prometheus/prometheus:v3.15.1-distroless
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=7d
+            - --storage.tsdb.min-block-duration=2h
+            - --storage.tsdb.max-block-duration=2h
+            - --web.enable-remote-write-receiver
+            - --web.enable-lifecycle
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+              readOnly: true
+            - name: data
+              mountPath: /prometheus
+        - name: thanos-sidecar
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - sidecar
+            - --prometheus.url=http://localhost:9090
+            - --tsdb.path=/prometheus
+            - --objstore.config-file=/etc/thanos/objstore.yml
+          ports:
+            - containerPort: 10901
+            - containerPort: 10902
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 10902
+          volumeMounts:
+            - name: data
+              mountPath: /prometheus
+            - name: objstore
+              mountPath: /etc/thanos
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: manual-prometheus-config
+        - name: objstore
+          secret:
+            secretName: manual-thanos-objstore
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 10Gi

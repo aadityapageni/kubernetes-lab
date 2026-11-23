@@ -56,5 +56,5 @@ To roll back all four app services, deploy the previous published digest with `b
 - Jaeger stores traces in memory. A restart loses data; one Jaeger replica is intentional for the lab.
 - The collector and Jaeger endpoints use plaintext inside the cluster. Do not expose them or the Jaeger UI publicly without access control and TLS.
 - `always_on` tracing is suitable for demos. Adjust sampling and resource limits for real traffic.
-- The root-level Cilium and local-path manifests are not in the release pipeline. Install them only when appropriate for the cluster.
+- The Cilium and local-path manifests in `labs/00-cluster-foundation/` are not in the release pipeline. Install them only when appropriate for the cluster.
 - Python dependencies have bounded version ranges rather than a lock file. For strictly reproducible releases, add and maintain a hash-pinned lock and rebuild after dependency updates.

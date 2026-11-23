@@ -1,0 +1,141 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: thanos-store
+spec:
+  selector:
+    app: manual-thanos-store
+  ports:
+    - name: grpc
+      port: 10901
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: thanos-store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manual-thanos-store
+  template:
+    metadata:
+      labels:
+        app: manual-thanos-store
+    spec:
+      securityContext:
+        fsGroup: 65534
+      containers:
+        - name: thanos
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - store
+            - --data-dir=/var/thanos/store
+            - --objstore.config-file=/etc/thanos/objstore.yml
+          ports:
+            - containerPort: 10901
+            - containerPort: 10902
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 10902
+          volumeMounts:
+            - name: objstore
+              mountPath: /etc/thanos
+              readOnly: true
+            - name: data
+              mountPath: /var/thanos/store
+      volumes:
+        - name: objstore
+          secret:
+            secretName: manual-thanos-objstore
+        - name: data
+          emptyDir: {}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: thanos-compact
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: manual-thanos-compact
+  template:
+    metadata:
+      labels:
+        app: manual-thanos-compact
+    spec:
+      securityContext:
+        fsGroup: 65534
+      containers:
+        - name: thanos
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - compact
+            - --data-dir=/var/thanos/compact
+            - --objstore.config-file=/etc/thanos/objstore.yml
+            - --retention.resolution-raw=30d
+            - --retention.resolution-5m=30d
+            - --retention.resolution-1h=30d
+            - --wait
+          ports:
+            - containerPort: 10902
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 10902
+          volumeMounts:
+            - name: objstore
+              mountPath: /etc/thanos
+              readOnly: true
+            - name: data
+              mountPath: /var/thanos/compact
+      volumes:
+        - name: objstore
+          secret:
+            secretName: manual-thanos-objstore
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: thanos-query
+spec:
+  selector:
+    app: manual-thanos-query
+  ports:
+    - name: http
+      port: 9090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: thanos-query
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: manual-thanos-query
+  template:
+    metadata:
+      labels:
+        app: manual-thanos-query
+    spec:
+      containers:
+        - name: thanos
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - query
+            - --http-address=0.0.0.0:9090
+            - --endpoint=prometheus:10901
+            - --endpoint=thanos-store:10901
+          ports:
+            - containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: 9090

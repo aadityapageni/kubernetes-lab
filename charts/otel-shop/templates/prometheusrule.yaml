@@ -1,0 +1,48 @@
+{{- if .Values.prometheusRule.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "otel-shop.fullname" . }}-alerts
+  labels:
+    {{- include "otel-shop.labels" . | nindent 4 }}
+    {{- with .Values.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: otel-shop.rules
+      rules:
+        - alert: OtelShopHighErrorRate
+          expr: |
+            (
+              sum by (service) (rate(shop_http_requests_total{status=~"5.."}[5m]))
+              /
+              sum by (service) (rate(shop_http_requests_total[5m]))
+            ) > {{ .Values.prometheusRule.errorRateThreshold }}
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} has a high 5xx error rate"
+            description: "Service {{ "{{ $labels.service }}" }} is returning more than {{ mulf .Values.prometheusRule.errorRateThreshold 100 }}% 5xx responses."
+        - alert: OtelShopHighLatency
+          expr: |
+            histogram_quantile(
+              0.95,
+              sum by (le, service) (rate(shop_http_request_duration_seconds_bucket[5m]))
+            ) > {{ .Values.prometheusRule.latencyThresholdSeconds }}
+          for: {{ .Values.prometheusRule.for }}
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ "{{ $labels.service }}" }} p95 latency is high"
+            description: "p95 latency for {{ "{{ $labels.service }}" }} is above {{ .Values.prometheusRule.latencyThresholdSeconds }}s."
+        - alert: OtelShopServiceDown
+          expr: up{namespace="{{ .Release.Namespace }}", job=~".*otel-shop.*"} == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ "{{ $labels.job }}" }} cannot scrape a shop service"
+            description: "Prometheus has been unable to scrape a shop target for more than 2 minutes."
+{{- end }}

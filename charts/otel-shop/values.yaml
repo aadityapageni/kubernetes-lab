@@ -1,0 +1,187 @@
+# Default values for the otel-shop chart.
+# The chart deploys four FastAPI services, an OpenTelemetry Collector,
+# and a Jaeger all-in-one instance (in-memory trace storage).
+
+nameOverride: ""
+fullnameOverride: ""
+
+image:
+  # Harbor image that was uploaded to 10.20.30.160/library/otel-shop
+  repository: 10.20.30.160/library/otel-shop
+  tag: "1.0.1"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# Shared application settings. Every service gets these as environment
+# variables through the shop-config ConfigMap.
+app:
+  message: "Kubernetes platform lab"
+  environment: "kubernetes-lab"
+  serviceNamespace: "otel-shop"
+  tracesSampler: "always_on"
+
+  serviceAccount:
+    create: true
+    name: ""
+    automountServiceAccountToken: false
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 10001
+    seccompProfile:
+      type: RuntimeDefault
+
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop:
+        - ALL
+
+  resources:
+    requests:
+      cpu: 50m
+      memory: 96Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+  # Optional demo secret for the payment service. When create is false the
+  # Deployment still references the secret with optional: true.
+  paymentSecret:
+    create: false
+    name: shop-secrets
+    key: payment-demo-key
+    value: ""
+
+# Per-service overrides. All four services serve HTTP on port 8080.
+services:
+  frontend:
+    enabled: true
+    replicas: 1
+    port: 8080
+    env:
+      CHECKOUT_URL: http://checkout:8080
+    resources: {}
+  checkout:
+    enabled: true
+    replicas: 1
+    port: 8080
+    env:
+      INVENTORY_URL: http://inventory:8080
+      PAYMENT_URL: http://payment:8080
+    resources: {}
+  inventory:
+    enabled: true
+    replicas: 1
+    port: 8080
+    env: {}
+    resources: {}
+  payment:
+    enabled: true
+    replicas: 1
+    port: 8080
+    env: {}
+    resources: {}
+
+# OpenTelemetry Collector. The four apps send OTLP/gRPC here, and the
+# collector forwards traces to Jaeger.
+otelCollector:
+  enabled: true
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: "0.123.0"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 384Mi
+  config:
+    receivers:
+      otlp:
+        protocols:
+          grpc:
+            endpoint: 0.0.0.0:4317
+          http:
+            endpoint: 0.0.0.0:4318
+    processors:
+      memory_limiter:
+        check_interval: 1s
+        limit_mib: 256
+        spike_limit_mib: 64
+      batch:
+        timeout: 5s
+        send_batch_size: 512
+    exporters:
+      otlp/jaeger:
+        endpoint: jaeger:4317
+        tls:
+          insecure: true
+    service:
+      pipelines:
+        traces:
+          receivers: [otlp]
+          processors: [memory_limiter, batch]
+          exporters: [otlp/jaeger]
+
+jaeger:
+  enabled: true
+  image:
+    repository: jaegertracing/jaeger
+    tag: "2.13.0"
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  # In-memory storage: traces disappear when the Pod restarts. That is
+  # intentional for a learning lab. Use a durable backend in production.
+  maxTraces: 100000
+
+serviceMonitor:
+  # Requires the Prometheus Operator CRDs from kube-prometheus-stack.
+  enabled: true
+  # Extra labels help older Prometheus Operator setups discover the monitor.
+  labels:
+    release: monitoring
+  interval: 15s
+  scrapeTimeout: 10s
+  path: /metrics
+
+prometheusRule:
+  enabled: true
+  labels:
+    release: monitoring
+  # Alert thresholds used by the bundled rules.
+  errorRateThreshold: 0.05
+  latencyThresholdSeconds: 1
+  for: 5m
+
+grafana:
+  dashboard:
+    # The kube-prometheus-stack Grafana sidecar discovers ConfigMaps with
+    # this label and imports them automatically.
+    enabled: true
+    label: grafana_dashboard
+    labelValue: "1"
+    folder: "OTel Shop"
+
+# Optional Ingress for the frontend. Disabled by default; use port-forward
+# or enable this if your cluster has an ingress controller.
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  hosts:
+    - host: shop.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []

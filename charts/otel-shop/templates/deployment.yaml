@@ -1,0 +1,75 @@
+{{- $root := . -}}
+{{- range $role, $svc := .Values.services }}
+{{- if $svc.enabled }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "otel-shop.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+spec:
+  replicas: {{ $svc.replicas | default 1 }}
+  selector:
+    matchLabels:
+      {{- include "otel-shop.selectorLabels" $root | nindent 6 }}
+      app.kubernetes.io/component: {{ $role }}
+  template:
+    metadata:
+      labels:
+        {{- include "otel-shop.selectorLabels" $root | nindent 8 }}
+        app.kubernetes.io/component: {{ $role }}
+      annotations:
+        checksum/config: {{ include (print $root.Template.BasePath "/configmap.yaml") $root | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "otel-shop.serviceAccountName" $root }}
+      automountServiceAccountToken: {{ $root.Values.app.serviceAccount.automountServiceAccountToken }}
+      {{- with $root.Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- toYaml $root.Values.app.podSecurityContext | nindent 8 }}
+      containers:
+        - name: app
+          image: "{{ $root.Values.image.repository }}:{{ $root.Values.image.tag }}"
+          imagePullPolicy: {{ $root.Values.image.pullPolicy }}
+          env:
+            - name: ROLE
+              value: {{ $role | quote }}
+            {{- range $key, $value := $svc.env }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+            {{- if eq $role "payment" }}
+            - name: PAYMENT_DEMO_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "otel-shop.paymentSecretName" $root }}
+                  key: {{ $root.Values.app.paymentSecret.key }}
+                  optional: true
+            {{- end }}
+          envFrom:
+            - configMapRef:
+                name: {{ include "otel-shop.configMapName" $root }}
+          ports:
+            - name: http
+              containerPort: {{ $svc.port | default 8080 }}
+              protocol: TCP
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          securityContext:
+            {{- toYaml $root.Values.app.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml (default $root.Values.app.resources $svc.resources) | nindent 12 }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "otel-shop.configMapName" . }}
+  labels:
+    {{- include "otel-shop.labels" . | nindent 4 }}
+data:
+  APP_MESSAGE: {{ .Values.app.message | quote }}
+  DEPLOYMENT_ENVIRONMENT: {{ .Values.app.environment | quote }}
+  OTEL_SERVICE_NAMESPACE: {{ .Values.app.serviceNamespace | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ include "otel-shop.otelEndpoint" . | quote }}
+  OTEL_EXPORTER_OTLP_PROTOCOL: "grpc"
+  OTEL_TRACES_SAMPLER: {{ .Values.app.tracesSampler | quote }}

@@ -1,0 +1,24 @@
+{{- $root := . -}}
+{{- range $role, $svc := .Values.services }}
+{{- if $svc.enabled }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $role }}
+  labels:
+    {{- include "otel-shop.labels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+    monitoring: enabled
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "otel-shop.selectorLabels" $root | nindent 4 }}
+    app.kubernetes.io/component: {{ $role }}
+  ports:
+    - name: http
+      port: {{ $svc.port | default 8080 }}
+      targetPort: http
+      protocol: TCP
+{{- end }}
+{{- end }}

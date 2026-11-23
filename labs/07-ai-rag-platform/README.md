@@ -140,7 +140,7 @@ The same question end to end:
 | Need | Notes |
 | --- | --- |
 | Kubernetes cluster and `kubectl` access | Any recent version. Nodes must be able to reach the Proxmox host over the network. |
-| A StorageClass for Qdrant | The manifests use `local-path` (the repository's `local-path-storage.yaml` creates it). Change `storageClassName` in `02-qdrant/qdrant.yaml` and `04-open-webui/open-webui.yaml` if your cluster uses something else. |
+| A StorageClass for Qdrant | The manifests use `local-path` (the repository's `labs/00-cluster-foundation/local-path-storage.yaml` creates it). Change `storageClassName` in `02-qdrant/qdrant.yaml` and `04-open-webui/open-webui.yaml` if your cluster uses something else. |
 | Ollama on the Proxmox host | Already running, with a chat model and an embedding model pulled. |
 | Docker or Podman | To build and push the RAG API image. |
 | A container registry the cluster can pull from | For example GHCR (`ghcr.io/aadityapageni/rag-api`), which the repository's CI already uses. You choose the name; see step 7. |
@@ -244,7 +244,7 @@ kubectl get nodes -o wide          # note the INTERNAL-IP / subnet of the nodes:
 kubectl get storageclass           # expect "local-path"
 ```
 
-If `local-path` is missing and you want to use the repository's example provisioner: `kubectl apply -f local-path-storage.yaml`. Otherwise edit `storageClassName` in the manifests as noted above.
+If `local-path` is missing and you want to use the repository's example provisioner: `kubectl apply -f labs/00-cluster-foundation/local-path-storage.yaml`. Otherwise edit `storageClassName` in the manifests as noted above.
 
 ### Step 2 – Verify Ollama on the Proxmox host
 
@@ -1072,7 +1072,7 @@ spec:
         name: storage
       spec:
         accessModes: [ReadWriteOnce]
-        storageClassName: local-path # the repository's local-path-storage.yaml; change for your cluster
+        storageClassName: local-path # labs/00-cluster-foundation/local-path-storage.yaml; change for your cluster
         resources:
           requests:
             storage: 10Gi # size of the vector store (+ snapshots). See README for resizing.

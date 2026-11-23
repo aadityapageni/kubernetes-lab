@@ -4,6 +4,8 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .release.*/
+dry-run.yaml
+*.tgz
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/

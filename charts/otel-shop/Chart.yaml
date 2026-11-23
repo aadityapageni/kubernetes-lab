@@ -1,0 +1,15 @@
+apiVersion: v2
+name: otel-shop
+description: Four-service FastAPI shop with OpenTelemetry tracing, Jaeger, and Prometheus metrics
+type: application
+version: 0.1.0
+appVersion: "1.0.1"
+keywords:
+  - otel
+  - opentelemetry
+  - jaeger
+  - prometheus
+  - fastapi
+home: https://github.com/example/kubernetes-lab
+maintainers:
+  - name: Kubernetes Lab

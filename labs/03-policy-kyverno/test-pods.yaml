@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kyverno-label-pass
+  namespace: observability-manual
+  labels:
+    app: kyverno-label-pass
+spec:
+  containers:
+    - name: pause
+      image: registry.k8s.io/pause:3.10
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: kyverno-label-fail
+  namespace: observability-manual
+spec:
+  containers:
+    - name: pause
+      image: registry.k8s.io/pause:3.10

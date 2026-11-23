@@ -14,17 +14,17 @@ This repository is a small application for practicing the eight areas shown in t
 | Config | Secret | Optional `shop-secrets` key injected into payment without exposing its value |
 | Config | Helm | Install the optional monitoring and Falco charts; see below |
 | Networking | Service | Internal services in `k8s/01-jaeger.yaml` and `k8s/02-apps.yaml` |
-| Networking | Ingress | `labs/networking/ingress.yaml`, requiring an Ingress controller |
-| Networking | Cilium | `cilium-ip-pool.yaml`, only for a Cilium cluster with a suitable address range |
+| Networking | Ingress | `labs/01-workloads-networking-storage/ingress.yaml`, requiring an Ingress controller |
+| Networking | Cilium | `labs/00-cluster-foundation/cilium-ip-pool.yaml`, only for a Cilium cluster with a suitable address range |
 | Storage | PV | Dynamically provisioned when the optional claim binds |
-| Storage | PVC | `labs/storage/claim-and-job.yaml` |
-| Storage | StorageClass | Optional `local-path-storage.yaml`, or your cluster's own class |
-| Scale and schedule | VPA | `labs/scaling/vpa.yaml`, recommendation-only; VPA must be installed |
-| Scale and schedule | HPA | `labs/scaling/hpa.yaml`, requiring Metrics Server |
+| Storage | PVC | `labs/01-workloads-networking-storage/claim-and-job.yaml` |
+| Storage | StorageClass | Optional `labs/00-cluster-foundation/local-path-storage.yaml`, or your cluster's own class |
+| Scale and schedule | VPA | `labs/01-workloads-networking-storage/vpa.yaml`, recommendation-only; VPA must be installed |
+| Scale and schedule | HPA | `labs/01-workloads-networking-storage/hpa.yaml`, requiring Metrics Server |
 | Scale and schedule | Taints | Inspect node taints and pod scheduling; commands below |
 | Security | Trivy | CI scans manifests and the published image, reporting high and critical findings |
 | Security | Falco | Optional cluster-wide runtime detection installed with Helm |
-| Security | RBAC | `labs/security/rbac.yaml` and `kubectl auth can-i` |
+| Security | RBAC | `labs/01-workloads-networking-storage/rbac.yaml` and `kubectl auth can-i` |
 | Observability | Prometheus | `/metrics` on every app and optional `ServiceMonitor` |
 | Observability | Grafana | Included in the optional kube-prometheus-stack Helm release |
 | Observability | OpenTelemetry | SDK → Collector → Jaeger, in `app/main.py` and `k8s/01-jaeger.yaml` |
@@ -56,21 +56,21 @@ The endpoint reports only whether the Secret is configured. It never returns the
 
 ## Networking
 
-The base application uses ClusterIP Services. To try Ingress, first install an Ingress controller and confirm its class with `kubectl get ingressclass`. Then edit `ingressClassName` and `host` in `labs/networking/ingress.yaml` for your cluster and apply it:
+The base application uses ClusterIP Services. To try Ingress, first install an Ingress controller and confirm its class with `kubectl get ingressclass`. Then edit `ingressClassName` and `host` in `labs/01-workloads-networking-storage/ingress.yaml` for your cluster and apply it:
 
 ```bash
-kubectl apply -f labs/networking/ingress.yaml
+kubectl apply -f labs/01-workloads-networking-storage/ingress.yaml
 kubectl describe ingress frontend -n observability
 ```
 
-An Ingress resource alone does not provide routing. Add TLS and access control before exposing an endpoint publicly. `cilium-ip-pool.yaml` is a separate example of Cilium load-balancer address allocation; do not apply its private address range to an unrelated cluster.
+An Ingress resource alone does not provide routing. Add TLS and access control before exposing an endpoint publicly. `labs/00-cluster-foundation/cilium-ip-pool.yaml` is a separate example of Cilium load-balancer address allocation; do not apply its private address range to an unrelated cluster.
 
 ## Storage
 
-The storage example requires a `local-path` StorageClass. On a cluster with a different provisioner, change `storageClassName` in the claim. The root-level `local-path-storage.yaml` is a lab provisioner, not part of the app release.
+The storage example requires a `local-path` StorageClass. On a cluster with a different provisioner, change `storageClassName` in the claim. `labs/00-cluster-foundation/local-path-storage.yaml` is a lab provisioner, not part of the app release.
 
 ```bash
-kubectl apply -f labs/storage/claim-and-job.yaml
+kubectl apply -f labs/01-workloads-networking-storage/claim-and-job.yaml
 kubectl wait -n observability --for=condition=complete job/storage-demo --timeout=180s
 kubectl get pvc -n observability
 kubectl get pv
@@ -84,12 +84,12 @@ The PVC requests storage; the provisioner creates and binds a PV. Deleting the c
 Install Metrics Server before the HPA exercise. The frontend has a CPU request, which the HPA uses for utilization calculations:
 
 ```bash
-kubectl apply -f labs/scaling/hpa.yaml
+kubectl apply -f labs/01-workloads-networking-storage/hpa.yaml
 kubectl get hpa -n observability
 kubectl top pods -n observability
 ```
 
-VPA is a separate cluster add-on. Once its CRD and controllers are installed, apply `labs/scaling/vpa.yaml` and inspect `kubectl describe vpa checkout-recommendations -n observability`. It uses `Off` mode, so it provides recommendations without changing Pods. It targets checkout rather than the HPA-managed frontend.
+VPA is a separate cluster add-on. Once its CRD and controllers are installed, apply `labs/01-workloads-networking-storage/vpa.yaml` and inspect `kubectl describe vpa checkout-recommendations -n observability`. It uses `Off` mode, so it provides recommendations without changing Pods. It targets checkout rather than the HPA-managed frontend.
 
 Taints are a node scheduling control. Inspect them with `kubectl describe nodes` and inspect Pod placement with `kubectl get pods -n observability -o wide`. In a disposable cluster, try tainting a non-control-plane node and observe Pending Pods, then remove the taint. Do not taint a shared or production node solely for this exercise.
 
@@ -98,7 +98,7 @@ Taints are a node scheduling control. Inspect them with `kubectl describe nodes`
 The app Pods use a dedicated ServiceAccount without an API token, run as a non-root user, and drop Linux capabilities. To practice a narrowly scoped RBAC grant:
 
 ```bash
-kubectl apply -f labs/security/rbac.yaml
+kubectl apply -f labs/01-workloads-networking-storage/rbac.yaml
 kubectl auth can-i list pods -n observability --as=system:serviceaccount:observability:lab-reader
 kubectl auth can-i get secrets -n observability --as=system:serviceaccount:observability:lab-reader
 ```
@@ -118,16 +118,19 @@ Review the Falco chart's privileges and driver requirements before installing it
 
 ## Observability
 
-OpenTelemetry traces flow through the Collector to Jaeger in the default release. The app also serves Prometheus metrics. For the optional Prometheus and Grafana stack, install the chart, then create the ServiceMonitor:
+OpenTelemetry traces flow through the Collector to Jaeger in the default release. The app also serves Prometheus metrics.
+
+The full Helm-based stack is documented in the [observability guide](OBSERVABILITY.md). It deploys the app chart (`charts/otel-shop`), `kube-prometheus-stack`, a Grafana dashboard, alert rules, and Jaeger:
 
 ```bash
 helm upgrade --install monitoring oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
-  -n monitoring --create-namespace -f labs/observability/monitoring-values.yaml
-kubectl apply -f labs/observability/servicemonitor.yaml
-kubectl get servicemonitor shop-apps -n observability
+  -n monitoring --create-namespace --version 92.17.1 \
+  -f labs/05-helm-packaging/kube-prometheus-stack-values.yaml
+
+helm upgrade --install otel-shop charts/otel-shop -n otel-shop --create-namespace
 ```
 
-The values file enables discovery of ServiceMonitors in other namespaces. The ServiceMonitor selects the four app Services by label and scrapes `/metrics` on their named `http` port. Confirm targets in Prometheus before creating Grafana panels. The chart is sizeable; allow enough cluster resources. Jaeger is still in-memory and does not become durable by installing this chart.
+If app Pods fail with `x509: certificate signed by unknown authority`, trust the Harbor CA on each node with `labs/00-cluster-foundation/trust-harbor-ca.sh`. The older `monitoring-values.yaml` and standalone `servicemonitor.yaml` in `labs/05-helm-packaging/` remain as minimal examples for the original Kustomize deployment in the `observability` namespace. Jaeger is still in-memory and does not become durable by installing this chart.
 
 ## References
 
