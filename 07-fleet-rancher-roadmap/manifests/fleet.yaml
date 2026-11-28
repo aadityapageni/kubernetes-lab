@@ -1,0 +1,33 @@
+# Example Rancher Fleet bundle configuration (`fleet.yaml`).
+# Place alongside a Helm chart or Kustomize directory to customize values per
+# cluster environment without duplicating manifests.
+defaultNamespace: otel-shop
+helm:
+  releaseName: otel-shop
+  chart: ../../06-helm-packaging/charts/otel-shop
+  values:
+    services:
+      frontend:
+        replicas: 1
+targetCustomizations:
+  - name: dev
+    clusterSelector:
+      matchLabels:
+        env: dev
+    helm:
+      values:
+        app:
+          environment: dev
+  - name: prod
+    clusterSelector:
+      matchLabels:
+        env: prod
+    helm:
+      values:
+        app:
+          environment: prod
+        services:
+          frontend:
+            replicas: 2
+          checkout:
+            replicas: 2

@@ -1,0 +1,80 @@
+# Zero-trust NetworkPolicies for otel-shop in namespace `observability`.
+# Enforced by Cilium (or any NetworkPolicy-capable CNI).
+#
+# Rules:
+#   1. default-deny-ingress : blocks all pod-to-pod ingress unless explicitly allowed
+#   2. allow-shop-call-graph: frontend -> checkout -> inventory & payment
+#   3. allow-metrics-scrape : lets Prometheus/Alloy from monitoring & observability-manual scrape :8080
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: observability
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-checkout-from-frontend
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      app: checkout
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: frontend
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-backends-from-checkout
+  namespace: observability
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app
+        operator: In
+        values: [inventory, payment]
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: checkout
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-otel-and-metrics
+  namespace: observability
+spec:
+  podSelector:
+    matchLabels:
+      monitoring: enabled
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchExpressions:
+              - key: kubernetes.io/metadata.name
+                operator: In
+                values: [monitoring, observability-manual]
+      ports:
+        - protocol: TCP
+          port: 8080

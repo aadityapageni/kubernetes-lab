@@ -1,0 +1,38 @@
+# Helm values for Rancher Longhorn distributed block storage on bare-metal / on-prem nodes.
+#
+# Install with:
+#   helm repo add longhorn https://charts.longhorn.io
+#   helm repo update
+#   helm upgrade --install longhorn longhorn/longhorn \
+#     -n longhorn-system --create-namespace \
+#     --version 1.8.1 \
+#     -f 01-cluster-foundation/values/longhorn-values.yaml
+#
+# Node prerequisites (run on every worker node before installing):
+#   open-iscsi, nfs-common (for ReadWriteMany), curl, findmnt, grep, awk, blkid, lsblk
+#   sudo systemctl enable --now iscsid
+
+persistence:
+  defaultClass: false # Keep local-path default until Longhorn is verified, then switch to true if desired
+  defaultClassReplicaCount: 2 # Use 3 on 3+ worker clusters; 2 fits smaller homelabs
+  reclaimPolicy: Delete
+  defaultDataLocality: best-effort # Prefer keeping a replica on the same node as the Pod
+
+defaultSettings:
+  defaultDataPath: /var/lib/longhorn
+  defaultReplicaCount: 2
+  storageOverProvisioningPercentage: 100
+  storageMinimalAvailablePercentage: 15
+  # Point backupTarget at your on-prem S3 (e.g. RustFS/MinIO) or NFS server:
+  # backupTarget: s3://longhorn-backups@us-east-1/
+  # backupTargetCredentialSecret: longhorn-s3-secret
+  orphanAutoDeletion: true
+  nodeDownPodDeletionPolicy: delete-both-statefulset-and-deployment-pod
+
+service:
+  ui:
+    type: ClusterIP # Access via kubectl port-forward or Gateway/Ingress with auth
+
+metrics:
+  serviceMonitor:
+    enabled: false # Set true after installing kube-prometheus-stack (Step 06)

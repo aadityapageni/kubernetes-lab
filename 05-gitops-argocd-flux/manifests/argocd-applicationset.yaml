@@ -1,0 +1,35 @@
+# Self-service Argo CD ApplicationSet using the Git directory generator.
+# Automatically creates an Argo CD Application for each directory matching the
+# pattern (for example, team workload folders or staged lab manifests).
+#
+# Replace REPLACE_OWNER/REPLACE_REPO with your Git repository before applying.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: platform-addons
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: https://github.com/REPLACE_OWNER/REPLACE_REPO.git
+        revision: main
+        directories:
+          - path: 03-observability-manual/manifests
+          - path: 03-observability-manual/manifests/06-multi-workspace
+  template:
+    metadata:
+      name: '{{.path.basenameNormalized}}-addon'
+    spec:
+      project: default
+      source:
+        repoURL: https://github.com/REPLACE_OWNER/REPLACE_REPO.git
+        targetRevision: main
+        path: '{{.path.path}}'
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: observability-manual
+      syncPolicy:
+        syncOptions:
+          - CreateNamespace=true

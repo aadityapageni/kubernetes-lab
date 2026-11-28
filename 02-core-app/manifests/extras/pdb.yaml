@@ -1,0 +1,24 @@
+# PodDisruptionBudgets protect critical services during voluntary disruptions
+# (node drains, OS patching, cluster upgrades).
+# Note: requires replicas >= 2 to allow voluntary evictions without blocking drains.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: frontend-pdb
+  namespace: observability
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: frontend
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: checkout-pdb
+  namespace: observability
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: checkout

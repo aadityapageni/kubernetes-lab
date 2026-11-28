@@ -1,0 +1,14 @@
+# Step 08 — Kubernetes X.509 User CertificateSigningRequest (CSR) Reference.
+# Replace `request:` with `base64 -w0 alice.csr`, apply, then run:
+#   kubectl certificate approve alice-csr
+#   kubectl get csr alice-csr -o jsonpath='{.status.certificate}' | base64 -d > alice.crt
+apiVersion: certificates.k8s.io/v1
+kind: CertificateSigningRequest
+metadata:
+  name: alice-csr
+spec:
+  request: LS0tLS1CRUdJTiBDRVJUSUZJQ0FURSBSRVFVRVNULS0tLS0KUmVwbGFjZVdpdGhSZWFsQ1NSCi0tLS0tRU5EIENFUlRJRklDQVRFIFJFUVVFU1QtLS0tLQo=
+  signerName: kubernetes.io/kube-apiserver-client
+  expirationSeconds: 86400
+  usages:
+    - client auth

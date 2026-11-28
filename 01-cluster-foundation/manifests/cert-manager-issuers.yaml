@@ -1,0 +1,45 @@
+# Internal PKI with cert-manager for on-prem TLS (zero external internet required).
+#
+# Flow:
+#   selfsigned-bootstrap (ClusterIssuer)
+#     -> internal-root-ca (Certificate + Secret in cert-manager namespace)
+#       -> internal-ca-issuer (ClusterIssuer used by Gateways, Ingresses, and Services)
+#
+# Install cert-manager first:
+#   helm repo add jetstack https://charts.jetstack.io
+#   helm repo update
+#   helm upgrade --install cert-manager jetstack/cert-manager \
+#     -n cert-manager --create-namespace --version v1.17.1 --set crds.enabled=true
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: internal-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: kubernetes-lab-root-ca
+  secretName: internal-root-ca-secret
+  duration: 87600h # 10 years
+  renewBefore: 720h # 30 days
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: internal-ca-issuer
+spec:
+  ca:
+    secretName: internal-root-ca-secret

@@ -1,0 +1,154 @@
+# Qdrant vector database: one replica, persistent storage, cluster-internal only.
+# Requires the Secret `ai-lab-secrets` (key QDRANT_API_KEY) - see README step 6.
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant-headless
+  namespace: ai-lab
+  labels:
+    app: qdrant
+spec:
+  clusterIP: None # gives the StatefulSet a stable network identity
+  selector:
+    app: qdrant
+  ports:
+    - name: http
+      port: 6333
+      targetPort: http
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: qdrant
+  namespace: ai-lab
+  labels:
+    app: qdrant
+spec:
+  type: ClusterIP # internal only; nothing is exposed outside the cluster
+  selector:
+    app: qdrant
+  ports:
+    - name: http
+      port: 6333
+      targetPort: http
+    - name: grpc
+      port: 6334
+      targetPort: grpc
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: qdrant
+  namespace: ai-lab
+  labels:
+    app: qdrant
+spec:
+  serviceName: qdrant-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      app: qdrant
+  template:
+    metadata:
+      labels:
+        app: qdrant
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: qdrant
+          image: qdrant/qdrant:v1.13.6
+          ports:
+            - name: http
+              containerPort: 6333
+            - name: grpc
+              containerPort: 6334
+          env:
+            - name: QDRANT__SERVICE__API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ai-lab-secrets
+                  key: QDRANT_API_KEY
+            - name: QDRANT__TELEMETRY_DISABLED
+              value: "true"
+          # /livez, /readyz and /healthz are served without the API key.
+          startupProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 5
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: http
+            periodSeconds: 20
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          volumeMounts:
+            # Both directories live on the same PVC so snapshots survive restarts.
+            - name: storage
+              mountPath: /qdrant/storage
+              subPath: storage
+            - name: storage
+              mountPath: /qdrant/snapshots
+              subPath: snapshots
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: storage
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: local-path # 01-cluster-foundation/manifests/local-path-storage.yaml; change for your cluster
+        resources:
+          requests:
+            storage: 10Gi # size of the vector store (+ snapshots). See README for resizing.
+---
+# Only the RAG API may talk to Qdrant. Enforced when the CNI supports
+# NetworkPolicy (Cilium does); harmless otherwise. `kubectl port-forward`
+# still works because it originates from the node.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: qdrant-allow-rag-api-only
+  namespace: ai-lab
+spec:
+  podSelector:
+    matchLabels:
+      app: qdrant
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: rag-api
+      ports:
+        - protocol: TCP
+          port: 6333

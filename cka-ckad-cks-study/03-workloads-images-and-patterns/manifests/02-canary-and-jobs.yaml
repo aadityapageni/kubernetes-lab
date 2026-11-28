@@ -1,0 +1,148 @@
+# Step 03 — Canary Deployment, Parallel Job & Hardened CronJob Drills
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: exam-workloads
+  labels:
+    purpose: exam-practice
+---
+# Stable Deployment (4 replicas = 80% of traffic when paired with 1 canary replica)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-stable
+  namespace: exam-workloads
+  labels:
+    app: demo-api
+    track: stable
+spec:
+  replicas: 4
+  selector:
+    matchLabels:
+      app: demo-api
+      track: stable
+  template:
+    metadata:
+      labels:
+        app: demo-api
+        track: stable
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+# Canary Deployment (1 replica = 20% of traffic via shared `app: demo-api` Service)
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api-canary
+  namespace: exam-workloads
+  labels:
+    app: demo-api
+    track: canary
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo-api
+      track: canary
+  template:
+    metadata:
+      labels:
+        app: demo-api
+        track: canary
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports:
+            - name: http
+              containerPort: 80
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: demo-api
+  namespace: exam-workloads
+spec:
+  selector:
+    app: demo-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+# Parallel batch Job: runs 4 total completions, 2 pods in parallel, max 2 retries, 60s deadline
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: batch-processor
+  namespace: exam-workloads
+spec:
+  completions: 4
+  parallelism: 2
+  backoffLimit: 2
+  activeDeadlineSeconds: 60
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: worker
+          image: busybox:1.36.1
+          command: ["sh", "-c", "echo processed item on $(hostname); sleep 2"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+---
+# Hardened CronJob: runs every 10 minutes, forbids overlapping runs
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: exam-heartbeat
+  namespace: exam-workloads
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 30
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+          containers:
+            - name: ping
+              image: busybox:1.36.1
+              command: ["sh", "-c", "date -u"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]

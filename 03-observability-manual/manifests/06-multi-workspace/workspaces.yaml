@@ -1,0 +1,77 @@
+# Multi-workspace namespaces with strict namespace-scoped RBAC for Prometheus discovery.
+# Each workspace Prometheus can ONLY discover Services/Pods/Endpoints inside its own namespace.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workspace-team-a
+  labels:
+    workspace: team-a
+    self-service: "true"
+---
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: workspace-team-b
+  labels:
+    workspace: team-b
+    self-service: "true"
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus-workspace
+  namespace: workspace-team-a
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-workspace-scrape
+  namespace: workspace-team-a
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-workspace-scrape
+  namespace: workspace-team-a
+subjects:
+  - kind: ServiceAccount
+    name: prometheus-workspace
+    namespace: workspace-team-a
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-workspace-scrape
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus-workspace
+  namespace: workspace-team-b
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: prometheus-workspace-scrape
+  namespace: workspace-team-b
+rules:
+  - apiGroups: [""]
+    resources: ["services", "endpoints", "pods"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: prometheus-workspace-scrape
+  namespace: workspace-team-b
+subjects:
+  - kind: ServiceAccount
+    name: prometheus-workspace
+    namespace: workspace-team-b
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: prometheus-workspace-scrape

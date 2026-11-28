@@ -1,0 +1,118 @@
+# RAG API: ingest documents, answer questions. Cluster-internal only.
+# Requires: ConfigMap ollama-config (01-base), Secret ai-lab-secrets (README step 6),
+# Qdrant (03-qdrant). The image is replaced by kustomization.yaml in this folder.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: rag-api-config
+  namespace: ai-lab
+  labels:
+    app: rag-api
+data:
+  QDRANT_URL: "http://qdrant:6333"
+  QDRANT_COLLECTION: "documents"
+  CHUNK_SIZE: "1000"        # characters per chunk
+  CHUNK_OVERLAP: "200"      # characters shared between neighbouring chunks
+  TOP_K: "4"                # chunks retrieved per question
+  MAX_UPLOAD_MB: "20"
+  OLLAMA_TIMEOUT_SECONDS: "300"
+  OLLAMA_NUM_CTX: "4096"    # context window requested from Ollama (prompt + answer)
+  LOG_LEVEL: "INFO"
+  # Optional task prefixes for embedding models that expect them, e.g. nomic-embed-text:
+  # EMBED_DOC_PREFIX: "search_document: "
+  # EMBED_QUERY_PREFIX: "search_query: "
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rag-api
+  namespace: ai-lab
+  labels:
+    app: rag-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rag-api
+  template:
+    metadata:
+      labels:
+        app: rag-api
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: rag-api:dev # replaced by the images: block in kustomization.yaml
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: ollama-config
+            - configMapRef:
+                name: rag-api-config
+          env:
+            - name: QDRANT_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ai-lab-secrets
+                  key: QDRANT_API_KEY
+            - name: API_TOKEN # empty value disables bearer-token authentication
+              valueFrom:
+                secretKeyRef:
+                  name: ai-lab-secrets
+                  key: RAG_API_TOKEN
+          readinessProbe:
+            httpGet:
+              path: /readyz # checks Qdrant and Ollama
+              port: http
+            periodSeconds: 15
+            timeoutSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz # process is alive; does not depend on other services
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          volumeMounts:
+            - name: tmp # large uploads are spooled to disk by the multipart parser
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rag-api
+  namespace: ai-lab
+  labels:
+    app: rag-api
+spec:
+  type: ClusterIP # internal only; use kubectl port-forward for testing
+  selector:
+    app: rag-api
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http

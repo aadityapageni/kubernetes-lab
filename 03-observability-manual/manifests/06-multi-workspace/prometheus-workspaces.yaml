@@ -1,0 +1,273 @@
+# Per-workspace Prometheus + Thanos Sidecar instances for multi-tenant/multi-workspace metrics.
+#
+# Each workspace:
+#   - Scrapes ONLY pods annotated with `prometheus.io/scrape: "true"` inside its own namespace
+#   - Stamps unique `external_labels` (`workspace: team-a` / `workspace: team-b`)
+#   - Exposes Thanos StoreAPI gRPC (:10901) for central cross-workspace federation in Thanos Query
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-workspace-config
+  namespace: workspace-team-a
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      external_labels:
+        cluster: kubernetes-lab
+        workspace: team-a
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      - job_name: workspace-pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["workspace-team-a"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus-team-a
+  namespace: workspace-team-a
+  labels:
+    app: prometheus-team-a
+    workspace: team-a
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus-team-a
+  template:
+    metadata:
+      labels:
+        app: prometheus-team-a
+        workspace: team-a
+    spec:
+      serviceAccountName: prometheus-workspace
+      securityContext:
+        fsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.2.1
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2d
+            - --storage.tsdb.min-block-duration=2h
+            - --storage.tsdb.max-block-duration=2h
+            - --web.enable-lifecycle
+          ports:
+            - name: http
+              containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+        - name: thanos-sidecar
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - sidecar
+            - --tsdb.path=/prometheus
+            - --prometheus.url=http://127.0.0.1:9090
+            - --grpc-address=0.0.0.0:10901
+            - --http-address=0.0.0.0:10902
+          ports:
+            - name: grpc
+              containerPort: 10901
+            - name: http-sidecar
+              containerPort: 10902
+          volumeMounts:
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-workspace-config
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-team-a
+  namespace: workspace-team-a
+  labels:
+    app: prometheus-team-a
+    workspace: team-a
+spec:
+  type: ClusterIP
+  selector:
+    app: prometheus-team-a
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+    - name: grpc
+      port: 10901
+      targetPort: grpc
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-workspace-config
+  namespace: workspace-team-b
+data:
+  prometheus.yml: |
+    global:
+      scrape_interval: 15s
+      external_labels:
+        cluster: kubernetes-lab
+        workspace: team-b
+    scrape_configs:
+      - job_name: prometheus
+        static_configs:
+          - targets: ["localhost:9090"]
+      - job_name: workspace-pods
+        kubernetes_sd_configs:
+          - role: pod
+            namespaces:
+              names: ["workspace-team-b"]
+        relabel_configs:
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_scrape]
+            action: keep
+            regex: "true"
+          - source_labels: [__meta_kubernetes_pod_annotation_prometheus_io_path]
+            action: replace
+            target_label: __metrics_path__
+            regex: (.+)
+          - source_labels: [__address__, __meta_kubernetes_pod_annotation_prometheus_io_port]
+            action: replace
+            regex: ([^:]+)(?::\d+)?;(\d+)
+            replacement: $1:$2
+            target_label: __address__
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: prometheus-team-b
+  namespace: workspace-team-b
+  labels:
+    app: prometheus-team-b
+    workspace: team-b
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: prometheus-team-b
+  template:
+    metadata:
+      labels:
+        app: prometheus-team-b
+        workspace: team-b
+    spec:
+      serviceAccountName: prometheus-workspace
+      securityContext:
+        fsGroup: 65534
+        runAsNonRoot: true
+        runAsUser: 65534
+      containers:
+        - name: prometheus
+          image: prom/prometheus:v3.2.1
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time=2d
+            - --storage.tsdb.min-block-duration=2h
+            - --storage.tsdb.max-block-duration=2h
+            - --web.enable-lifecycle
+          ports:
+            - name: http
+              containerPort: 9090
+          volumeMounts:
+            - name: config
+              mountPath: /etc/prometheus
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+        - name: thanos-sidecar
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - sidecar
+            - --tsdb.path=/prometheus
+            - --prometheus.url=http://127.0.0.1:9090
+            - --grpc-address=0.0.0.0:10901
+            - --http-address=0.0.0.0:10902
+          ports:
+            - name: grpc
+              containerPort: 10901
+            - name: http-sidecar
+              containerPort: 10902
+          volumeMounts:
+            - name: data
+              mountPath: /prometheus
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 250m
+              memory: 256Mi
+      volumes:
+        - name: config
+          configMap:
+            name: prometheus-workspace-config
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus-team-b
+  namespace: workspace-team-b
+  labels:
+    app: prometheus-team-b
+    workspace: team-b
+spec:
+  type: ClusterIP
+  selector:
+    app: prometheus-team-b
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+    - name: grpc
+      port: 10901
+      targetPort: grpc

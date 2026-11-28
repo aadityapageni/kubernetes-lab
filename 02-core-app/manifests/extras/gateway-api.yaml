@@ -1,0 +1,94 @@
+# Kubernetes Gateway API (modern replacement for Ingress).
+# Works with Cilium Gateway API, Envoy Gateway, NGINX Gateway Fabric, or Istio.
+#
+# Prerequisites:
+#   - Gateway API CRDs installed (e.g. gateway.networking.k8s.io/v1)
+#   - A GatewayClass controller running (adjust gatewayClassName to match `kubectl get gatewayclass`)
+#   - cert-manager ClusterIssuer `internal-ca-issuer` from Step 01 for automatic TLS
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: platform-gateway
+  namespace: observability
+  annotations:
+    cert-manager.io/cluster-issuer: internal-ca-issuer
+spec:
+  gatewayClassName: cilium # change to eg. envoy-gateway, nginx, or istio if used
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: shop.lab.local
+      allowedRoutes:
+        namespaces:
+          from: Same
+    - name: https
+      protocol: HTTPS
+      port: 443
+      hostname: shop.lab.local
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: shop-lab-local-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+# Redirect all HTTP traffic to HTTPS.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frontend-http-redirect
+  namespace: observability
+spec:
+  parentRefs:
+    - name: platform-gateway
+      sectionName: http
+  hostnames:
+    - shop.lab.local
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect:
+            scheme: https
+            statusCode: 301
+---
+# HTTPS routing with header-based preview routing and path-based routing.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: frontend-https-route
+  namespace: observability
+spec:
+  parentRefs:
+    - name: platform-gateway
+      sectionName: https
+  hostnames:
+    - shop.lab.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /platform
+      backendRefs:
+        - name: frontend
+          port: 8080
+    - matches:
+        - headers:
+            - name: x-debug-route
+              value: checkout
+          path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: checkout
+          port: 8080
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: frontend
+          port: 8080
+          weight: 100

@@ -1,0 +1,16 @@
+# Shared, non-secret settings for everything that talks to the existing Ollama
+# instance on the Proxmox host. Edit the three values below, then apply.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ollama-config
+  namespace: ai-lab
+  labels:
+    app.kubernetes.io/part-of: ai-rag-lab
+data:
+  # REPLACE: address of the Proxmox host (or a name that resolves to it) as seen
+  # from the Kubernetes nodes. Never localhost/127.0.0.1 - inside a pod that is the pod itself.
+  OLLAMA_BASE_URL: "http://YOUR_OLLAMA_HOST:11434"
+  # Examples only. Use model names that `ollama list` shows on the host.
+  OLLAMA_CHAT_MODEL: "qwen2.5:3b"
+  OLLAMA_EMBED_MODEL: "nomic-embed-text"

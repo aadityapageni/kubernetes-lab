@@ -1,0 +1,105 @@
+# Istio Service Mesh Traffic Management: Gateway + VirtualService + DestinationRule.
+# Demonstrates L7 ingress routing, timeouts, retries, circuit breaking, and subset
+# canary traffic splitting for otel-shop.
+#
+# Prerequisites:
+#   - Istio installed (e.g. `istioctl install --set profile=minimal`)
+#   - Namespace labeled for sidecar injection:
+#       kubectl label namespace observability istio-injection=enabled
+#   - TLS Secret `shop-istio-tls` created in `istio-system` (or via cert-manager)
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: otel-shop-gateway
+  namespace: observability
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+    - port:
+        number: 80
+        name: http
+        protocol: HTTP
+      hosts:
+        - shop.mesh.local
+    - port:
+        number: 443
+        name: https
+        protocol: HTTPS
+      tls:
+        mode: SIMPLE
+        credentialName: shop-istio-tls
+      hosts:
+        - shop.mesh.local
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: checkout-resilience
+  namespace: observability
+spec:
+  host: checkout.observability.svc.cluster.local
+  trafficPolicy:
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 50
+        maxRequestsPerConnection: 10
+    outlierDetection:
+      consecutive5xxErrors: 3
+      interval: 10s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+  subsets:
+    - name: stable
+      labels:
+        app: checkout
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: otel-shop-routes
+  namespace: observability
+spec:
+  hosts:
+    - shop.mesh.local
+  gateways:
+    - otel-shop-gateway
+  http:
+    - match:
+        - uri:
+            prefix: /
+      route:
+        - destination:
+            host: frontend.observability.svc.cluster.local
+            port:
+              number: 8080
+      timeout: 5s
+      retries:
+        attempts: 2
+        perTryTimeout: 2s
+        retryOn: 5xx,reset,connect-failure
+---
+# East-West mesh VirtualService for internal checkout calls (timeout + retry).
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: checkout-internal
+  namespace: observability
+spec:
+  hosts:
+    - checkout.observability.svc.cluster.local
+  http:
+    - route:
+        - destination:
+            host: checkout.observability.svc.cluster.local
+            subset: stable
+            port:
+              number: 8080
+          weight: 100
+      timeout: 3s
+      retries:
+        attempts: 2
+        perTryTimeout: 1s
+        retryOn: gateway-error,connect-failure,refused-stream

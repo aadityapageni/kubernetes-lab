@@ -1,0 +1,22 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: exam-pkg
+namePrefix: stage-
+resources:
+  - base-app.yaml
+images:
+  - name: nginx
+    newTag: 1.27.4-alpine
+configMapGenerator:
+  - name: app-env
+    literals:
+      - ENVIRONMENT=staging
+      - LOG_LEVEL=info
+patches:
+  - target:
+      kind: Deployment
+      name: web
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 2

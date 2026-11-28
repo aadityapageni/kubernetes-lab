@@ -5,10 +5,18 @@ updates:
     schedule:
       interval: weekly
   - package-ecosystem: pip
-    directory: /app
+    directory: /02-core-app/app
     schedule:
       interval: weekly
   - package-ecosystem: docker
-    directory: /app
+    directory: /02-core-app/app
+    schedule:
+      interval: weekly
+  - package-ecosystem: pip
+    directory: /ai-rag-platform/app
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /ai-rag-platform/app
     schedule:
       interval: weekly

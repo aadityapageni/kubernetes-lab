@@ -1,0 +1,49 @@
+# Longhorn StorageClasses and RecurringJob examples for on-prem distributed storage.
+# Apply AFTER installing Longhorn (see 01-cluster-foundation/values/longhorn-values.yaml).
+#
+# Provides:
+#   1. longhorn-replicated : 2-replica HA block storage with volume expansion & best-effort locality
+#   2. longhorn-rwx        : ReadWriteMany (NFS-backed) shared storage for multi-pod workloads
+#   3. RecurringJob        : Daily snapshot schedule retaining the last 7 snapshots for labeled volumes
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-replicated
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Retain # Protects production/stateful data from accidental PVC deletion
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "2"
+  staleReplicaTimeout: "2880"
+  fromBackup: ""
+  fsType: ext4
+  dataLocality: best-effort
+---
+apiVersion: storage.k8s.io/v1
+kind: StorageClass
+metadata:
+  name: longhorn-rwx
+provisioner: driver.longhorn.io
+allowVolumeExpansion: true
+reclaimPolicy: Delete
+volumeBindingMode: Immediate
+parameters:
+  numberOfReplicas: "2"
+  staleReplicaTimeout: "2880"
+  nfsOptions: "vers=4.1,noresvport,softerr,timeo=600,retrans=5"
+---
+apiVersion: longhorn.io/v1beta2
+kind: RecurringJob
+metadata:
+  name: daily-snapshot
+  namespace: longhorn-system
+spec:
+  cron: "0 2 * * *"
+  task: snapshot
+  groups:
+    - default
+  retain: 7
+  concurrency: 2
+  labels:
+    schedule: daily

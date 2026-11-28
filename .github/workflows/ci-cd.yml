@@ -23,20 +23,20 @@ jobs:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: |
-            app/requirements.txt
-            app/requirements-dev.txt
+            02-core-app/app/requirements.txt
+            02-core-app/app/requirements-dev.txt
       - name: Install test dependencies
-        run: python -m pip install -r app/requirements-dev.txt
+        run: python -m pip install -r 02-core-app/app/requirements-dev.txt
       - name: Check dependency resolution
         run: python -m pip check
       - name: Lint
-        run: ruff check app
+        run: ruff check 02-core-app/app
       - name: Test
-        run: PYTHONPATH=app pytest -q app/tests
+        run: PYTHONPATH=02-core-app/app pytest -q 02-core-app/app/tests
       - uses: azure/setup-kubectl@v4
       - name: Render Kubernetes manifests
-        run: kubectl kustomize k8s > /tmp/otel-rendered.yaml
-      - name: Validate optional lab manifests
+        run: kubectl kustomize 02-core-app/manifests/base > /tmp/otel-rendered.yaml
+      - name: Validate repository manifests
         run: python scripts/check_manifests.py
       - name: Scan Kubernetes configuration
         uses: aquasecurity/trivy-action@v0.36.0
@@ -74,7 +74,7 @@ jobs:
         id: build
         uses: docker/build-push-action@v7
         with:
-          context: ./app
+          context: ./02-core-app/app
           push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.name.outputs.image }}:sha-${{ github.sha }}
           cache-from: type=gha
@@ -110,7 +110,7 @@ jobs:
         env:
           IMAGE: ${{ needs.image.outputs.image }}
           DIGEST: ${{ needs.image.outputs.digest }}
-        run: bash scripts/deploy.sh "$IMAGE@$DIGEST"
+        run: bash 02-core-app/scripts/deploy.sh "$IMAGE@$DIGEST"
       - name: Smoke test request path
         run: |
           kubectl port-forward -n observability svc/frontend 18080:8080 > "$RUNNER_TEMP/port-forward.log" 2>&1 &

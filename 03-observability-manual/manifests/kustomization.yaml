@@ -1,0 +1,20 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: observability-manual
+resources:
+  - 01-prerequisites/namespace.yaml
+  - 02-rustfs/rustfs.yaml
+  - 03-prometheus-thanos/prometheus.yaml
+  - 03-prometheus-thanos/thanos.yaml
+  - 04-alloy/alloy.yaml
+  - 05-grafana/grafana.yaml
+configMapGenerator:
+  - name: manual-prometheus-config
+    files:
+      - 03-prometheus-thanos/prometheus.yml
+  - name: manual-alloy-config
+    files:
+      - 04-alloy/config.alloy
+  - name: manual-grafana-datasources
+    files:
+      - 05-grafana/datasources.yaml

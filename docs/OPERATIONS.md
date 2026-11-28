@@ -15,7 +15,7 @@
 1. Push this repository to GitHub and protect `main` with the `verify` and `image` checks.
 2. Create a `production` environment. Add reviewers if deployment requires approval.
 3. Create the repository variable `DEPLOY_ENABLED` with value `true`.
-4. Add a `KUBECONFIG_B64` secret to the `production` environment. Encode a dedicated Kubernetes deploy identity's kubeconfig using `base64 -w0 ~/.kube/config` on Linux. Grant only the access needed for the namespace and resources in `k8s/`; initial namespace creation requires cluster-level permission. Do not commit the kubeconfig.
+4. Add a `KUBECONFIG_B64` secret to the `production` environment. Encode a dedicated Kubernetes deploy identity's kubeconfig using `base64 -w0 ~/.kube/config` on Linux. Grant only the access needed for the namespace and resources in `02-core-app/manifests/base/`; initial namespace creation requires cluster-level permission. Do not commit the kubeconfig.
 5. Ensure the runner can reach the Kubernetes API. A private cluster needs a network-connected self-hosted runner; change `runs-on` for the deploy job accordingly.
 6. Ensure cluster nodes can pull the GHCR image. Make the package public or configure an `imagePullSecret` for private packages and attach it to the app pod templates.
 
@@ -26,14 +26,14 @@ Keep `DEPLOY_ENABLED` unset until these requirements are in place. The GHCR imag
 The GitHub workflow is optional. Any CI system can run these commands after supplying Python, a container builder, `kubectl`, registry credentials, and cluster credentials:
 
 ```bash
-python -m pip install -r app/requirements-dev.txt
+python -m pip install -r 02-core-app/app/requirements-dev.txt
 python -m pip check
-ruff check app
-PYTHONPATH=app pytest -q app/tests
-kubectl kustomize k8s > /tmp/otel-rendered.yaml
-docker build -t "$IMAGE_TAG" app
+ruff check 02-core-app/app
+PYTHONPATH=02-core-app/app pytest -q 02-core-app/app/tests
+kubectl kustomize 02-core-app/manifests/base > /tmp/otel-rendered.yaml
+docker build -t "$IMAGE_TAG" 02-core-app/app
 docker push "$IMAGE_TAG"
-bash scripts/deploy.sh "$IMAGE_WITH_DIGEST"
+bash 02-core-app/scripts/deploy.sh "$IMAGE_WITH_DIGEST"
 ```
 
 `IMAGE_WITH_DIGEST` must be a pullable reference of the form `registry/image@sha256:<64 hex characters>`. Publish before deploying; a tag alone is not accepted. The deploy script needs Kubernetes access through the usual `KUBECONFIG` or in-cluster configuration.
@@ -49,12 +49,12 @@ curl -fsS http://localhost:8080/healthz
 curl -fsS http://localhost:8080/readyz
 ```
 
-To roll back all four app services, deploy the previous published digest with `bash scripts/deploy.sh <previous-image@sha256:digest>`. If a deployment fails during rollout, inspect `kubectl describe pod -n observability -l app=frontend` and the deployment's logs. The script exits nonzero on rollout failure; it does not auto-rollback.
+To roll back all four app services, deploy the previous published digest with `bash 02-core-app/scripts/deploy.sh <previous-image@sha256:digest>`. If a deployment fails during rollout, inspect `kubectl describe pod -n observability -l app=frontend` and the deployment's logs. The script exits nonzero on rollout failure; it does not auto-rollback.
 
 ## Operational limits
 
 - Jaeger stores traces in memory. A restart loses data; one Jaeger replica is intentional for the lab.
 - The collector and Jaeger endpoints use plaintext inside the cluster. Do not expose them or the Jaeger UI publicly without access control and TLS.
 - `always_on` tracing is suitable for demos. Adjust sampling and resource limits for real traffic.
-- The Cilium and local-path manifests in `labs/00-cluster-foundation/` are not in the release pipeline. Install them only when appropriate for the cluster.
+- The Cilium and local-path manifests in `01-cluster-foundation/manifests/` are not in the release pipeline. Install them only when appropriate for the cluster.
 - Python dependencies have bounded version ranges rather than a lock file. For strictly reproducible releases, add and maintain a hash-pinned lock and rebuild after dependency updates.

@@ -1,0 +1,24 @@
+# Rancher Fleet GitRepo resource: continuously deploys platform bundles across
+# registered clusters matching label selectors (e.g. env=dev, env=prod).
+#
+# Replace REPLACE_OWNER/REPLACE_REPO with your Git repository before applying
+# on the Rancher management cluster (namespace: fleet-default).
+apiVersion: fleet.cattle.io/v1alpha1
+kind: GitRepo
+metadata:
+  name: kubernetes-lab-platform
+  namespace: fleet-default
+spec:
+  repo: https://github.com/REPLACE_OWNER/REPLACE_REPO.git
+  branch: main
+  paths:
+    - 06-helm-packaging/charts/otel-shop
+  targets:
+    - name: dev-clusters
+      clusterSelector:
+        matchLabels:
+          env: dev
+    - name: prod-clusters
+      clusterSelector:
+        matchLabels:
+          env: prod

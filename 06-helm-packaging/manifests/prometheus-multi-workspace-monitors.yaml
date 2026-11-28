@@ -1,0 +1,62 @@
+# Multi-workspace Prometheus Operator ServiceMonitor & PrometheusRule examples.
+# Works with kube-prometheus-stack (which has empty namespace selectors in
+# 06-helm-packaging/values/kube-prometheus-stack-values.yaml) so each team
+# workspace defines its own scrape targets and alerts inside its own namespace,
+# tagged with a `workspace` label for Grafana filtering and Alertmanager routing.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: team-a-services
+  namespace: workspace-team-a
+  labels:
+    workspace: team-a
+spec:
+  selector:
+    matchLabels:
+      monitoring: enabled
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - targetLabel: workspace
+          replacement: team-a
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: team-a-alerts
+  namespace: workspace-team-a
+  labels:
+    workspace: team-a
+spec:
+  groups:
+    - name: team-a.rules
+      rules:
+        - alert: TeamATargetDown
+          expr: up{workspace="team-a"} == 0
+          for: 2m
+          labels:
+            severity: warning
+            workspace: team-a
+          annotations:
+            summary: "Target down in workspace team-a ({{ $labels.instance }})"
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: team-b-services
+  namespace: workspace-team-b
+  labels:
+    workspace: team-b
+spec:
+  selector:
+    matchLabels:
+      monitoring: enabled
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 15s
+      relabelings:
+        - targetLabel: workspace
+          replacement: team-b

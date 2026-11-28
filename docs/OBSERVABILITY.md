@@ -7,7 +7,7 @@ This guide installs and explains a complete observability learning stack for the
 - **Dashboards and alerting UI**: Grafana and Alertmanager
 - **Traces**: OpenTelemetry Collector → Jaeger
 - **Kubernetes metrics**: node-exporter and kube-state-metrics
-- **App resources**: Helm chart `charts/otel-shop`
+- **App resources**: Helm chart `06-helm-packaging/charts/otel-shop`
 
 The stack is deliberately simple and lab-oriented. It is not a production
 observability design.
@@ -53,36 +53,40 @@ is no longer needed. See [Cleanup](#11-cleanup).
 ## 2. Repository layout
 
 ```text
-charts/otel-shop/
-├── Chart.yaml
-├── README.md
-├── values.yaml
-├── files/
-│   └── otel-shop-dashboard.json
-└── templates/
-    ├── _helpers.tpl
-    ├── configmap.yaml
-    ├── deployment.yaml
-    ├── service.yaml
-    ├── serviceaccount.yaml
-    ├── secret.yaml
-    ├── ingress.yaml
-    ├── servicemonitor.yaml
-    ├── prometheusrule.yaml
-    ├── grafana-dashboard.yaml
-    ├── otel-collector-configmap.yaml
-    ├── otel-collector.yaml
-    └── jaeger.yaml
+01-cluster-foundation/
+└── scripts/
+    └── trust-harbor-ca.sh                 # node-level registry CA helper
 
-labs/00-cluster-foundation/
-└── trust-harbor-ca.sh               # node-level registry CA helper
-
-labs/05-helm-packaging/
+06-helm-packaging/
 ├── README.md
-├── install.sh
-├── kube-prometheus-stack-values.yaml
-├── servicemonitor.yaml              # standalone example from the old lab
-└── monitoring-values.yaml           # minimal old lab values
+├── charts/
+│   └── otel-shop/
+│       ├── Chart.yaml
+│       ├── README.md
+│       ├── values.yaml
+│       ├── files/
+│       │   └── otel-shop-dashboard.json
+│       └── templates/
+│           ├── _helpers.tpl
+│           ├── configmap.yaml
+│           ├── deployment.yaml
+│           ├── service.yaml
+│           ├── serviceaccount.yaml
+│           ├── secret.yaml
+│           ├── ingress.yaml
+│           ├── servicemonitor.yaml
+│           ├── prometheusrule.yaml
+│           ├── grafana-dashboard.yaml
+│           ├── otel-collector-configmap.yaml
+│           ├── otel-collector.yaml
+│           └── jaeger.yaml
+├── values/
+│   ├── kube-prometheus-stack-values.yaml
+│   └── monitoring-values.yaml             # minimal old lab values
+├── manifests/
+│   └── servicemonitor.yaml                # standalone example from the old lab
+└── scripts/
+    └── install.sh
 ```
 
 The chart deploys four app Deployments, four Services, the collector, Jaeger,
@@ -109,7 +113,7 @@ Image:    10.20.30.160/library/otel-shop:1.0.0
 ```
 
 If your image differs, change `image.repository` and `image.tag` in
-`charts/otel-shop/values.yaml`.
+`06-helm-packaging/charts/otel-shop/values.yaml`.
 
 ---
 
@@ -146,7 +150,7 @@ openssl x509 -in harbor-ca.crt -noout -subject -issuer -dates
 On **every** node (`ubuntu2404`, `worker1`, `worker2`):
 
 ```bash
-sudo ./labs/00-cluster-foundation/trust-harbor-ca.sh /path/to/harbor-ca.crt
+sudo ./01-cluster-foundation/scripts/trust-harbor-ca.sh /path/to/harbor-ca.crt
 ```
 
 The script:
@@ -160,7 +164,7 @@ The script:
 You can override the registry:
 
 ```bash
-sudo REGISTRY=10.20.30.160 ./labs/00-cluster-foundation/trust-harbor-ca.sh harbor-ca.crt
+sudo REGISTRY=10.20.30.160 ./01-cluster-foundation/scripts/trust-harbor-ca.sh harbor-ca.crt
 ```
 
 Manual equivalent:
@@ -241,13 +245,13 @@ helm upgrade --install monitoring \
   oci://ghcr.io/prometheus-community/charts/kube-prometheus-stack \
   -n monitoring --create-namespace \
   --version 92.17.1 \
-  -f labs/05-helm-packaging/kube-prometheus-stack-values.yaml
+  -f 06-helm-packaging/values/kube-prometheus-stack-values.yaml
 ```
 
 Or run the helper:
 
 ```bash
-./labs/05-helm-packaging/install.sh --monitoring-only
+./06-helm-packaging/scripts/install.sh --monitoring-only
 ```
 
 Check status:
@@ -306,14 +310,14 @@ Without these values, the app metrics targets exist but Prometheus ignores them.
 ## 6. Install the app chart
 
 ```bash
-helm upgrade --install otel-shop charts/otel-shop \
+helm upgrade --install otel-shop 06-helm-packaging/charts/otel-shop \
   -n otel-shop --create-namespace
 ```
 
 Or:
 
 ```bash
-./labs/05-helm-packaging/install.sh --app-only
+./06-helm-packaging/scripts/install.sh --app-only
 ```
 
 Verify:
@@ -580,7 +584,7 @@ OTEL_TRACES_SAMPLER=always_on
 ### Grafana dashboard path
 
 ```text
-charts/otel-shop/files/otel-shop-dashboard.json
+06-helm-packaging/charts/otel-shop/files/otel-shop-dashboard.json
    ↓ embedded by Helm into
 ConfigMap/otel-shop-dashboard (label grafana_dashboard=1)
    ↓ discovered by
@@ -617,10 +621,10 @@ Remove the old Kustomize deployment separately, only after confirming nothing
 else in the `observability` namespace is needed:
 
 ```bash
-kubectl delete -k k8s
+kubectl delete -k 02-core-app/manifests/base
 ```
 
-This deletes the namespace and all resources defined in `k8s/`, including the
+This deletes the namespace and all resources defined in `02-core-app/manifests/base/`, including the
 old app, collector, and Jaeger. It does not delete Helm releases.
 
 ---
@@ -647,7 +651,7 @@ curl -sk -u admin:Harbor12345 \
   'https://10.20.30.160/api/v2.0/projects/library/repositories/otel-shop/artifacts?page_size=10'
 ```
 
-Check `image.repository` and `image.tag` in `charts/otel-shop/values.yaml`.
+Check `image.repository` and `image.tag` in `06-helm-packaging/charts/otel-shop/values.yaml`.
 
 ### Prometheus shows no shop targets
 
@@ -701,8 +705,8 @@ kubectl describe pvc -n monitoring monitoring-grafana
 This lab assumes `local-path` is the default StorageClass. If yours differs,
 change `storageClassName` in:
 
-- `labs/05-helm-packaging/kube-prometheus-stack-values.yaml`
-- `charts/otel-shop/values.yaml` if you enable app persistence later
+- `06-helm-packaging/values/kube-prometheus-stack-values.yaml`
+- `06-helm-packaging/charts/otel-shop/values.yaml` if you enable app persistence later
 
 ### Grafana LoadBalancer has no external IP
 

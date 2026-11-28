@@ -1,0 +1,171 @@
+# CKA / CKAD Self-Contained Networking, Gateway API, Storage & RBAC Drills:
+#   - Service (ClusterIP) + Ingress + Gateway API (Gateway + HTTPRoute)
+#   - Dynamic PVC + Job verifying volume read/write
+#   - Least-privilege ServiceAccount, Role, and RoleBinding
+#   - HPA (autoscaling/v2)
+# All resources live inside namespace `exam-cka` so this file can be applied standalone.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: exam-cka
+  labels:
+    purpose: cka-practice
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-ha
+  namespace: exam-cka
+spec:
+  selector:
+    app: web-ha
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-ha-ingress
+  namespace: exam-cka
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: web.exam.local
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web-ha
+                port:
+                  number: 80
+---
+# Requires Gateway API CRDs & matching GatewayClass (adjust gatewayClassName as needed).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: exam-gateway
+  namespace: exam-cka
+spec:
+  gatewayClassName: cilium
+  listeners:
+    - name: http
+      protocol: HTTP
+      port: 80
+      hostname: web.exam.local
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: web-ha-route
+  namespace: exam-cka
+spec:
+  parentRefs:
+    - name: exam-gateway
+  hostnames:
+    - web.exam.local
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: web-ha
+          port: 80
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: exam-data-pvc
+  namespace: exam-cka
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 100Mi
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: exam-storage-writer
+  namespace: exam-cka
+spec:
+  ttlSecondsAfterFinished: 3600
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+      containers:
+        - name: writer
+          image: busybox:1.36.1
+          command: ["sh", "-c", "date > /data/stamp.txt && cat /data/stamp.txt"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: exam-data-pvc
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: web-ha-hpa
+  namespace: exam-cka
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: web-ha
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: exam-reader
+  namespace: exam-cka
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: exam-pod-reader
+  namespace: exam-cka
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "services", "endpoints"]
+    verbs: ["get", "list", "watch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: exam-pod-reader-binding
+  namespace: exam-cka
+subjects:
+  - kind: ServiceAccount
+    name: exam-reader
+    namespace: exam-cka
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: exam-pod-reader

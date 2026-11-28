@@ -1,0 +1,77 @@
+# Step 06 — Zero-Trust NetworkPolicies (Default-Deny, AND Rule, Metadata Block) & Istio STRICT mTLS
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: exam-cka
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+    - Egress
+---
+# Allow CoreDNS + external internet EXCEPT cloud/node metadata endpoint 169.254.169.254/32
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-dns-and-block-metadata
+  namespace: exam-cka
+spec:
+  podSelector: {}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 443
+---
+# AND-rule Ingress example: only pods labeled `role: frontend` inside namespaces labeled `env: prod`
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-prod-frontend-to-web
+  namespace: exam-cka
+spec:
+  podSelector:
+    matchLabels:
+      app: web-ha
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              env: prod
+          podSelector:
+            matchLabels:
+              role: frontend
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# Istio PeerAuthentication enforcing STRICT pod-to-pod mTLS (requires Istio CRDs + sidecars)
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  namespace: exam-cka
+spec:
+  mtls:
+    mode: STRICT

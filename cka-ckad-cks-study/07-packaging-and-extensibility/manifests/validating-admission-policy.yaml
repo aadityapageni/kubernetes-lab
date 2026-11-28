@@ -1,0 +1,33 @@
+# Built-in Kubernetes CEL ValidatingAdmissionPolicy + Binding (GA in K8s >= 1.30).
+# Rejects Deployments in namespaces labeled `policy: cel-demo` that exceed 5 replicas
+# or reference `:latest` container images — zero external webhook required!
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: exam-deployment-guardrails
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: ["apps"]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["deployments"]
+  validations:
+    - expression: "object.spec.replicas <= 5"
+      message: "Deployment replicas must be <= 5 in exam namespaces."
+    - expression: "object.spec.template.spec.containers.all(c, !c.image.endsWith(':latest'))"
+      message: "Container images must not use the ':latest' tag."
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: exam-deployment-guardrails-binding
+spec:
+  policyName: exam-deployment-guardrails
+  validationActions:
+    - Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        policy: cel-demo

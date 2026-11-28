@@ -1,0 +1,86 @@
+# Self-service namespace onboarding with Kyverno `generate` rules.
+# Whenever ANY new namespace is created with label `self-service: "true"`,
+# Kyverno automatically provisions:
+#   1. A default ResourceQuota (`team-quota`)
+#   2. A default LimitRange (`team-default-limits`)
+#   3. A default-deny ingress NetworkPolicy (`default-deny-ingress`)
+#
+# Note: Kyverno's background controller ServiceAccount needs RBAC permission to
+# create ResourceQuota, LimitRange, and NetworkPolicy objects (included in
+# Kyverno's default background-controller ClusterRole or extendable via aggregate ClusterRole).
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: generate-self-service-namespace-defaults
+spec:
+  rules:
+    - name: generate-resource-quota
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+              selector:
+                matchLabels:
+                  self-service: "true"
+      generate:
+        synchronize: true
+        apiVersion: v1
+        kind: ResourceQuota
+        name: team-quota
+        namespace: "{{request.object.metadata.name}}"
+        data:
+          spec:
+            hard:
+              requests.cpu: "2"
+              requests.memory: 2Gi
+              limits.cpu: "4"
+              limits.memory: 4Gi
+              persistentvolumeclaims: "5"
+              requests.storage: 20Gi
+              pods: "20"
+    - name: generate-limit-range
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+              selector:
+                matchLabels:
+                  self-service: "true"
+      generate:
+        synchronize: true
+        apiVersion: v1
+        kind: LimitRange
+        name: team-default-limits
+        namespace: "{{request.object.metadata.name}}"
+        data:
+          spec:
+            limits:
+              - type: Container
+                default:
+                  cpu: 500m
+                  memory: 256Mi
+                defaultRequest:
+                  cpu: 50m
+                  memory: 64Mi
+    - name: generate-default-deny-networkpolicy
+      match:
+        any:
+          - resources:
+              kinds:
+                - Namespace
+              selector:
+                matchLabels:
+                  self-service: "true"
+      generate:
+        synchronize: true
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        name: default-deny-ingress
+        namespace: "{{request.object.metadata.name}}"
+        data:
+          spec:
+            podSelector: {}
+            policyTypes:
+              - Ingress

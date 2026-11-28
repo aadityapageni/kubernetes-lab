@@ -1,0 +1,55 @@
+# Helm values for Velero cluster & PV backup backed by on-prem S3 (RustFS / MinIO).
+#
+# Prerequisites:
+#   1. Create bucket `velero-backups` in your S3 server (e.g. RustFS from Step 03)
+#   2. Create credentials file (never commit it):
+#        cat <<'EOF' > /tmp/velero-credentials
+#        [default]
+#        aws_access_key_id = YOUR_ACCESS_KEY
+#        aws_secret_access_key = YOUR_SECRET_KEY
+#        EOF
+#   3. Create the Secret in namespace velero:
+#        kubectl create namespace velero
+#        kubectl -n velero create secret generic velero-s3-credentials \
+#          --from-file=cloud=/tmp/velero-credentials
+#        rm -f /tmp/velero-credentials
+#
+# Install with:
+#   helm repo add vmware-tanzu https://vmware-tanzu.github.io/helm-charts
+#   helm repo update
+#   helm upgrade --install velero vmware-tanzu/velero \
+#     -n velero --create-namespace \
+#     --version 8.7.1 \
+#     -f 06-helm-packaging/values/velero-values.yaml
+
+initContainers:
+  - name: velero-plugin-for-aws
+    image: velero/velero-plugin-for-aws:v1.11.1
+    volumeMounts:
+      - mountPath: /target
+        name: plugins
+
+credentials:
+  useSecret: true
+  existingSecret: velero-s3-credentials
+
+configuration:
+  backupStorageLocation:
+    - name: onprem-s3
+      provider: aws
+      bucket: velero-backups
+      default: true
+      config:
+        region: us-east-1
+        s3ForcePathStyle: "true"
+        s3Url: http://rustfs.observability-manual.svc.cluster.local:9000
+  # Enable Kopia file-system backup for local-path / non-CSI volumes
+  uploaderType: kopia
+
+deployNodeAgent: true # Required for file-system PV backups on bare-metal nodes
+snapshotsEnabled: false # Set true if using CSI VolumeSnapshots (e.g. Longhorn CSI)
+
+metrics:
+  enabled: true
+  serviceMonitor:
+    enabled: false # Set true once kube-prometheus-stack CRDs are installed

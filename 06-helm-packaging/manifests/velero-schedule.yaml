@@ -1,0 +1,18 @@
+# Daily scheduled Velero backup covering core application & team workspace namespaces.
+# Apply AFTER installing Velero (see 06-helm-packaging/values/velero-values.yaml).
+apiVersion: velero.io/v1
+kind: Schedule
+metadata:
+  name: daily-platform-backup
+  namespace: velero
+spec:
+  schedule: "0 3 * * *" # 03:00 UTC daily
+  template:
+    includedNamespaces:
+      - observability
+      - otel-shop
+      - workspace-team-a
+      - workspace-team-b
+    storageLocation: onprem-s3
+    defaultVolumesToFsBackup: true
+    ttl: 168h # retain 7 days

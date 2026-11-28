@@ -1,0 +1,27 @@
+# Kyverno ClusterPolicy (Audit mode): flags Pods using `:latest` or untagged images.
+# Switch failureAction to Enforce once existing namespaces are clean.
+apiVersion: kyverno.io/v1
+kind: ClusterPolicy
+metadata:
+  name: disallow-latest-tag
+spec:
+  background: true
+  rules:
+    - name: validate-image-tag
+      match:
+        any:
+          - resources:
+              kinds:
+                - Pod
+              namespaces:
+                - observability
+                - observability-manual
+                - workspace-team-a
+                - workspace-team-b
+      validate:
+        failureAction: Audit
+        message: "Use an explicit image tag or digest instead of ':latest'."
+        pattern:
+          spec:
+            containers:
+              - image: "!*:latest"

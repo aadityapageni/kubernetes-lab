@@ -1,0 +1,100 @@
+# Multi-workspace Thanos Query deployment that aggregates:
+#   - Platform Prometheus + Thanos Store (observability-manual)
+#   - Team A workspace Prometheus sidecar (workspace-team-a)
+#   - Team B workspace Prometheus sidecar (workspace-team-b)
+#
+# Platform engineers query across all workspaces (`up{workspace=~"team-a|team-b"}`)
+# while teams use their own workspace Prometheus or a label-enforcing proxy.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: thanos-query-global
+  namespace: observability-manual
+  labels:
+    app: thanos-query-global
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: thanos-query-global
+  template:
+    metadata:
+      labels:
+        app: thanos-query-global
+    spec:
+      containers:
+        - name: thanos-query
+          image: quay.io/thanos/thanos:v0.39.2
+          args:
+            - query
+            - --http-address=0.0.0.0:9090
+            - --grpc-address=0.0.0.0:10901
+            - --query.replica-label=replica
+            - --endpoint=dnssrv+_grpc._tcp.prometheus.observability-manual.svc.cluster.local
+            - --endpoint=thanos-store.observability-manual.svc.cluster.local:10901
+            - --endpoint=prometheus-team-a.workspace-team-a.svc.cluster.local:10901
+            - --endpoint=prometheus-team-b.workspace-team-b.svc.cluster.local:10901
+          ports:
+            - name: http
+              containerPort: 9090
+          readinessProbe:
+            httpGet:
+              path: /-/ready
+              port: http
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 300m
+              memory: 256Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: thanos-query-global
+  namespace: observability-manual
+  labels:
+    app: thanos-query-global
+spec:
+  type: ClusterIP
+  selector:
+    app: thanos-query-global
+  ports:
+    - name: http
+      port: 9090
+      targetPort: http
+---
+# Optional Grafana multi-workspace datasource provisioning ConfigMap.
+# Mount in Grafana or import alongside your existing datasources to inspect each
+# workspace separately or globally via Thanos Query.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-workspace-datasources
+  namespace: observability-manual
+  labels:
+    app: manual-grafana
+data:
+  workspaces.yaml: |
+    apiVersion: 1
+    datasources:
+      - name: Thanos (Global - All Workspaces)
+        uid: thanos-global
+        type: prometheus
+        access: proxy
+        url: http://thanos-query-global.observability-manual.svc.cluster.local:9090
+        editable: false
+      - name: Prometheus (Team A Workspace)
+        uid: prom-team-a
+        type: prometheus
+        access: proxy
+        url: http://prometheus-team-a.workspace-team-a.svc.cluster.local:9090
+        editable: false
+      - name: Prometheus (Team B Workspace)
+        uid: prom-team-b
+        type: prometheus
+        access: proxy
+        url: http://prometheus-team-b.workspace-team-b.svc.cluster.local:9090
+        editable: false
