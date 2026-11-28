@@ -33,7 +33,7 @@ jobs:
         run: ruff check 02-core-app/app
       - name: Test
         run: PYTHONPATH=02-core-app/app pytest -q 02-core-app/app/tests
-      - uses: azure/setup-kubectl@v4
+      - uses: azure/setup-kubectl@v5
       - name: Render Kubernetes manifests
         run: kubectl kustomize 02-core-app/manifests/base > /tmp/otel-rendered.yaml
       - name: Validate repository manifests
@@ -97,7 +97,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-kubectl@v4
+      - uses: azure/setup-kubectl@v5
       - name: Configure Kubernetes access
         env:
           KUBECONFIG_B64: ${{ secrets.KUBECONFIG_B64 }}
